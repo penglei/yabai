@@ -748,16 +748,21 @@ void window_manager_set_window_frame(struct window *window, float x, float y, fl
         CFTypeRef size_ref = AXValueCreate(kAXValueTypeCGSize, (void *) &size);
 
         // NOTE(asmvik): Due to macOS constraints (visible screen-area), we might need to resize the window *before* moving it.
-        if (size_ref) AXUIElementSetAttributeValue(window->ref, kAXSizeAttribute, size_ref);
+        if (size_ref) {
+            AXError result = AXUIElementSetAttributeValue(window->ref, kAXSizeAttribute, size_ref);
+            if (result != kAXErrorSuccess) debug("%s: %d size failed: %s\n", __FUNCTION__, window->id, ax_error_str[-result]);
+        }
 
         if (position_ref) {
-            AXUIElementSetAttributeValue(window->ref, kAXPositionAttribute, position_ref);
+            AXError result = AXUIElementSetAttributeValue(window->ref, kAXPositionAttribute, position_ref);
+            if (result != kAXErrorSuccess) debug("%s: %d position failed: %s\n", __FUNCTION__, window->id, ax_error_str[-result]);
             CFRelease(position_ref);
         }
 
         // NOTE(asmvik): Due to macOS constraints (visible screen-area), we might need to resize the window *after* moving it.
         if (size_ref) {
-            AXUIElementSetAttributeValue(window->ref, kAXSizeAttribute, size_ref);
+            AXError result = AXUIElementSetAttributeValue(window->ref, kAXSizeAttribute, size_ref);
+            if (result != kAXErrorSuccess) debug("%s: %d size failed: %s\n", __FUNCTION__, window->id, ax_error_str[-result]);
             CFRelease(size_ref);
         }
     });

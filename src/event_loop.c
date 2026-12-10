@@ -943,6 +943,36 @@ static EVENT_HANDLER(WINDOW_TITLE_CHANGED)
     event_signal_push(SIGNAL_WINDOW_TITLE_CHANGED, window);
 }
 
+static void refresh_window_ax_reference(struct window *window)
+{
+    CFArrayRef window_list_ref = application_window_list(window->application);
+    int window_count = window_list_ref ? CFArrayGetCount(window_list_ref) : 0;
+
+    for (int i = 0; i < window_count; ++i) {
+        AXUIElementRef window_ref = CFArrayGetValueAtIndex(window_list_ref, i);
+        if (ax_window_id(window_ref) != window->id) continue;
+
+        //
+        // NOTE: macOS 27 can replace the AX element of a window when it is
+        // ordered back in after being ordered out on close. yabai keeps the
+        // window object (there is no destroy notification), so its retained
+        // reference goes stale and every subsequent AX frame set silently
+        // fails, leaving the window in its old position and its tree slot
+        // looking empty. Re-observe with the current element before the
+        // validation below flushes the layout.
+        //
+
+        window_unobserve(window);
+        CFRelease(window->ref);
+        window->ref = CFRetain(window_ref);
+        window_observe(window);
+        debug("%s: %d\n", __FUNCTION__, window->id);
+        break;
+    }
+
+    if (window_list_ref) CFRelease(window_list_ref);
+}
+
 static EVENT_HANDLER(SLS_WINDOW_ORDERED)
 {
     uint32_t wid = (uint64_t)(intptr_t) context;
@@ -976,6 +1006,8 @@ static EVENT_HANDLER(SLS_WINDOW_ORDERED)
     uint8_t ordered_in = 0;
     SLSWindowIsOrderedIn(g_connection, wid, &ordered_in);
     if ((view != NULL) == (ordered_in != 0)) return;
+
+    if (ordered_in) refresh_window_ax_reference(window);
 
     debug("%s: %d ordered %s while %s, re-validating space %lld\n", __FUNCTION__, wid, ordered_in ? "in" : "out", view ? "tiled" : "untiled", sid);
     window_manager_validate_and_check_for_windows_on_space(&g_space_manager, &g_window_manager, sid);
