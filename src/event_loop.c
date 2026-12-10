@@ -966,22 +966,6 @@ static EVENT_HANDLER(SLS_WINDOW_ORDERED)
     uint64_t sid = g_space_manager.current_space_id;
     if (!space_is_user(sid)) return;
 
-    uint8_t ordered_in = 0;
-    SLSWindowIsOrderedIn(g_connection, wid, &ordered_in);
-
-    //
-    // NOTE: space_window_list only checks whether yabai knows the wid, so an
-    // ordered-out window would otherwise keep its bsp slot (and be re-tiled
-    // before it is shown again). Mark it so both the space window list and
-    // window_manager_should_manage_window skip it; clear on order-in.
-    //
-
-    if (ordered_in) {
-        window_clear_flag(window, WINDOW_ORDERED_OUT);
-    } else {
-        window_set_flag(window, WINDOW_ORDERED_OUT);
-    }
-
     struct view *view = window_manager_find_managed_window(&g_window_manager, window);
     if (view) {
         if (view->sid != sid) return;
@@ -989,6 +973,8 @@ static EVENT_HANDLER(SLS_WINDOW_ORDERED)
         if (window_space(wid) != sid || !window_manager_should_manage_window(window)) return;
     }
 
+    uint8_t ordered_in = 0;
+    SLSWindowIsOrderedIn(g_connection, wid, &ordered_in);
     if ((view != NULL) == (ordered_in != 0)) return;
 
     debug("%s: %d ordered %s while %s, re-validating space %lld\n", __FUNCTION__, wid, ordered_in ? "in" : "out", view ? "tiled" : "untiled", sid);
