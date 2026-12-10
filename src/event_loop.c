@@ -979,6 +979,29 @@ static EVENT_HANDLER(SLS_WINDOW_ORDERED)
 
     debug("%s: %d ordered %s while %s, re-validating space %lld\n", __FUNCTION__, wid, ordered_in ? "in" : "out", view ? "tiled" : "untiled", sid);
     window_manager_validate_and_check_for_windows_on_space(&g_space_manager, &g_window_manager, sid);
+
+    //
+    // NOTE: An app that hides a window on close (orderOut) does not destroy it,
+    // so the window server never posts a focus event for another window. The
+    // window remains in focused_window_id even though it was just untiled, and
+    // `window --focus <direction>` fails because it has no node in the tree.
+    // Hand focus to a remaining tiled window; macOS then posts WINDOW_FOCUSED
+    // and yabai updates its own focus state as usual.
+    //
+
+    if (!ordered_in && wid == g_window_manager.focused_window_id) {
+        struct view *current_view = space_manager_find_view(&g_space_manager, sid);
+        if (current_view && current_view->root && current_view->layout != VIEW_FLOAT) {
+            struct window_node *node = window_node_find_first_leaf(current_view->root);
+            if (node && node->window_count) {
+                struct window *next = window_manager_find_window(&g_window_manager, node->window_list[0]);
+                if (next) {
+                    debug("%s: %d ordered out while focused, focusing %d\n", __FUNCTION__, wid, next->id);
+                    window_manager_focus_window_without_raise(&next->application->psn, next->id);
+                }
+            }
+        }
+    }
 }
 
 static EVENT_HANDLER(SLS_WINDOW_DESTROYED)
