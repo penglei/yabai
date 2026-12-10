@@ -103,6 +103,9 @@ struct window
     float opacity;
     int layer;
     char *scratchpad;
+    uint32_t restore_insertion_point;
+    enum window_node_split restore_split;
+    enum window_node_child restore_child;
 };
 
 enum window_flag

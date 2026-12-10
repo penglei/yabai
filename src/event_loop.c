@@ -973,6 +973,54 @@ static void refresh_window_ax_reference(struct window *window)
     if (window_list_ref) CFRelease(window_list_ref);
 }
 
+static void remember_window_insertion_point(struct window *window, struct view *view)
+{
+    window->restore_insertion_point = 0;
+
+    struct window_node *node = view_find_window_node(view, window->id);
+    if (!node || !node->parent) return;
+
+    struct window_node *parent  = node->parent;
+    struct window_node *sibling = node == parent->right ? parent->left : parent->right;
+    struct window_node *leaf    = window_node_find_first_leaf(sibling);
+    if (!leaf || !leaf->window_count) return;
+
+    window->restore_insertion_point = leaf->window_order[0];
+    window->restore_split           = parent->split;
+    window->restore_child           = node == parent->left ? CHILD_FIRST : CHILD_SECOND;
+    debug("%s: %d next to %d (split %s, %s)\n", __FUNCTION__, window->id, window->restore_insertion_point, window_node_split_str[window->restore_split], window_node_child_str[window->restore_child]);
+}
+
+static bool restore_window_insertion_point(struct window *window, uint64_t sid)
+{
+    uint32_t point = window->restore_insertion_point;
+    window->restore_insertion_point = 0;
+    if (!point) return false;
+
+    struct window *sibling = window_manager_find_window(&g_window_manager, point);
+    struct view *view = space_manager_find_view(&g_space_manager, sid);
+    struct window_node *leaf = view_find_window_node(view, point);
+    if (!sibling || !leaf || view->layout == VIEW_FLOAT) return false;
+
+    //
+    // NOTE: On macOS 27 a closed window is only ordered out and can be ordered
+    // back in later. Re-adding it through check_for_windows_on_space would use
+    // window_insertion_point=focused, but focus is already on the untiled
+    // window itself, so it falls back to the leftmost shallowest leaf and the
+    // window appears in an unrelated part of the layout. Remember the sibling,
+    // split axis and child side from the removed node and restore that slot.
+    //
+
+    leaf->split = window->restore_split;
+    leaf->child = window->restore_child;
+
+    struct view *tiled_view = space_manager_tile_window_on_space_with_insertion_point(&g_space_manager, window, sid, point);
+    window_manager_add_managed_window(&g_window_manager, window, tiled_view);
+    view_set_flag(tiled_view, VIEW_IS_DIRTY);
+    debug("%s: %d next to %d\n", __FUNCTION__, window->id, point);
+    return true;
+}
+
 static EVENT_HANDLER(SLS_WINDOW_ORDERED)
 {
     uint32_t wid = (uint64_t)(intptr_t) context;
@@ -1007,7 +1055,12 @@ static EVENT_HANDLER(SLS_WINDOW_ORDERED)
     SLSWindowIsOrderedIn(g_connection, wid, &ordered_in);
     if ((view != NULL) == (ordered_in != 0)) return;
 
-    if (ordered_in) refresh_window_ax_reference(window);
+    if (ordered_in) {
+        refresh_window_ax_reference(window);
+        restore_window_insertion_point(window, sid);
+    } else {
+        remember_window_insertion_point(window, view);
+    }
 
     debug("%s: %d ordered %s while %s, re-validating space %lld\n", __FUNCTION__, wid, ordered_in ? "in" : "out", view ? "tiled" : "untiled", sid);
     window_manager_validate_and_check_for_windows_on_space(&g_space_manager, &g_window_manager, sid);
