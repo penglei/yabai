@@ -727,6 +727,19 @@ struct window_node *view_remove_window_node(struct view *view, struct window *wi
     return parent;
 }
 
+//
+// NOTE: Remove a node whose window object is already gone. view_remove_window_node
+// only needs the id, so pass a zeroed placeholder rather than duplicating the
+// tree-compaction logic.
+//
+
+struct window_node *view_remove_window_node_by_id(struct view *view, uint32_t window_id)
+{
+    struct window ghost = { 0 };
+    ghost.id = window_id;
+    return view_remove_window_node(view, &ghost);
+}
+
 void view_stack_window_node(struct window_node *node, struct window *window)
 {
     int insert_index = node->window_count;

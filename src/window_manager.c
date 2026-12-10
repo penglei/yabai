@@ -2561,7 +2561,20 @@ static void window_manager_validate_windows_on_space(struct window_manager *wm, 
 
         if (!found) {
             struct window *window = window_manager_find_window(wm, view_window_list[i]);
-            if (!window) continue;
+            if (!window) {
+                //
+                // NOTE: The window object is gone, but its node still occupies a
+                // slot in the tree, leaving an empty gap in the layout. Normal
+                // removal untile before destroying the object, so this only
+                // happens when a notification is missed or raced. Drop the
+                // stale node here instead of keeping it until a space change.
+                //
+
+                view_remove_window_node_by_id(view, view_window_list[i]);
+                window_manager_remove_managed_window(wm, view_window_list[i]);
+                view_set_flag(view, VIEW_IS_DIRTY);
+                continue;
+            }
 
             //
             // @cleanup
