@@ -2550,6 +2550,24 @@ static void window_manager_validate_windows_on_space(struct window_manager *wm, 
     uint32_t *view_window_list = view_find_window_list(view, &view_window_count);
 
     for (int i = 0; i < view_window_count; ++i) {
+        struct window *window = window_manager_find_window(wm, view_window_list[i]);
+
+        //
+        // NOTE: A node whose window object is gone can never be tiled again;
+        // window_node_capture_windows skips it and leaves an empty gap. On macOS
+        // 27 the window server keeps reporting an orderOut'd window id with
+        // normal tags, so space_window_list can still contain the stale id and
+        // the `found` check below would keep the node forever. Check liveness
+        // before membership so the gap is dropped on the next validation.
+        //
+
+        if (!window) {
+            view_remove_window_node_by_id(view, view_window_list[i]);
+            window_manager_remove_managed_window(wm, view_window_list[i]);
+            view_set_flag(view, VIEW_IS_DIRTY);
+            continue;
+        }
+
         bool found = false;
 
         for (int j = 0; j < window_count; ++j) {
@@ -2560,22 +2578,6 @@ static void window_manager_validate_windows_on_space(struct window_manager *wm, 
         }
 
         if (!found) {
-            struct window *window = window_manager_find_window(wm, view_window_list[i]);
-            if (!window) {
-                //
-                // NOTE: The window object is gone, but its node still occupies a
-                // slot in the tree, leaving an empty gap in the layout. Normal
-                // removal untile before destroying the object, so this only
-                // happens when a notification is missed or raced. Drop the
-                // stale node here instead of keeping it until a space change.
-                //
-
-                view_remove_window_node_by_id(view, view_window_list[i]);
-                window_manager_remove_managed_window(wm, view_window_list[i]);
-                view_set_flag(view, VIEW_IS_DIRTY);
-                continue;
-            }
-
             //
             // @cleanup
             //
